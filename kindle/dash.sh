@@ -7,7 +7,8 @@
 # - 右上の「天気更新」の左に電池残量を出し、20%未満は黒の太字で警告
 # - 天気を取りに行くたびに ntpdate で時刻を合わせ、取り終えたらWi-Fiを切る（電池の節約）
 # - 起動時は保存済みの画像と時計を先に描き、天気の取得はそのあとにする（すぐ表示するため）
-# - 実行中はフロントライトを消す（待機のたびに点滅するため）。終了時に元の明るさへ戻す
+# - 実行中はフロントライトを消す（待機のたびに点滅するため）。終了時に元の明るさ・Wi-Fi設定へ戻す
+# - 電池が EMPTY_BATTERY% 以下になったら終了する（止まった時計を残さないため）
 # 参考: pascalw/kindle-dash
 
 DIR=/mnt/us/dashboard
@@ -23,6 +24,7 @@ FETCH_MINUTES="15 45"   # 毎時この分に画像を取りに行く（Actions�
 NIGHT_START=1           # 1:00 から
 NIGHT_END=7             # 7:00 まで停止
 LOW_BATTERY=20
+EMPTY_BATTERY=5
 LAST_STATUS=""
 
 log() {
@@ -54,16 +56,21 @@ fetch() {
     ok=$?
     timeout 20 ntpdate pool.ntp.org >/dev/null 2>&1 || log "ntpdate failed"
     wifi_off
-    if [ $ok -ne 0 ]; then
-        log "fetch failed"
+    # PNGでないもの（公衆Wi-Fiのログイン画面など）は捨て、保存済みの画像を残す
+    if [ $ok -ne 0 ] || [ "$(dd if="$IMG.new" bs=1 skip=1 count=3 2>/dev/null)" != "PNG" ]; then
+        log "fetch failed, battery $(battery)%"
         rm -f "$IMG.new"
         return 1
     fi
     if [ -f "$IMG" ] && [ "$(md5sum < "$IMG.new")" = "$(md5sum < "$IMG")" ]; then
         rm -f "$IMG.new"
+        log "fetch same, battery $(battery)%"
         return 2
     fi
-    mv "$IMG.new" "$IMG"
+    if ! mv "$IMG.new" "$IMG"; then
+        log "save failed"
+        return 1
+    fi
     log "fetch ok, battery $(battery)%"
     return 0
 }
@@ -121,12 +128,14 @@ sleep_for() {
     fi
     t0=$(date +%s)
     if ! rtcwake -d "$RTC" -m mem -s "$s" >/dev/null 2>&1; then
+        log "rtcwake failed"
         sleep "$s"
         return
     fi
     # 予定より5秒以上早く起きた = 電源ボタンで起こされた → 終了してホームへ戻る
-    if [ $(( $(date +%s) - t0 )) -le $((s - 5)) ]; then
-        log "woken early (power button)"
+    el=$(( $(date +%s) - t0 ))
+    if [ "$el" -le $((s - 5)) ]; then
+        log "woken early (power button) after ${el}s of ${s}s"
         cleanup
     fi
 }
@@ -138,15 +147,16 @@ secs_to_night_end() {
     echo $(((NIGHT_END - h) * 3600 - m * 60 - s))
 }
 
+# 引数: 画面に出す文言（省略時は「ホームに戻っています…」）
 cleanup() {
     trap '' INT TERM   # 終了処理の途中でもう一度呼ばれないようにする
     log "stop"
-    $FBINK -q -c -f -m -M -t regular="$JP_FONT",px=30 "ホームに戻っています…"
+    $FBINK -q -c -f -m -M -t regular="$JP_FONT",px=30 "${1:-ホームに戻っています…}"
     sleep 1
     before=$(head -c 486400 /dev/fb0 | md5sum)
     lipc-set-prop com.lab126.powerd preventScreenSaver 0
     [ -n "$FL_SAVED" ] && lipc-set-prop com.lab126.powerd flIntensity "$FL_SAVED"   # ライトを元の明るさに戻す
-    lipc-set-prop com.lab126.cmd wirelessEnable 1   # 取得のたびに切っていたWi-Fiを元に戻す
+    lipc-set-prop com.lab126.cmd wirelessEnable "${WIFI_SAVED:-1}"   # 取得のたびに切っていたWi-Fiを起動前の設定に戻す
     start lab126_gui >/dev/null 2>&1
     # 通常は1分ほどでKindleがホームを描く。まれに描かれないまま止まるので、
     # 2分半たっても画面が変わっていなければホームを開く（早く送ると「アプリケーションエラー」になる）。
@@ -173,6 +183,7 @@ stop lab126_gui >/dev/null 2>&1
 usleep 1500000   # GUIの終了時の描画が終わるのを待つ（KOReaderは1.25秒）
 lipc-set-prop com.lab126.powerd preventScreenSaver 1
 FL_SAVED=$(lipc-get-prop com.lab126.powerd flIntensity 2>/dev/null)
+WIFI_SAVED=$(lipc-get-prop com.lab126.cmd wirelessEnable 2>/dev/null)
 lipc-set-prop com.lab126.powerd flIntensity 0
 # 保存済みの画像と時計を先に描き、天気の取得はメインループに任せる（夜間なら取得せず夜間表示になる）
 draw_image
@@ -189,6 +200,11 @@ while true; do
         [ "$was_charging" = "0" ] && cleanup
     else
         was_charging=0
+    fi
+    b=$(battery)
+    if [ -n "$b" ] && [ "$b" -le "$EMPTY_BATTERY" ]; then
+        log "battery ${b}%"
+        cleanup "電池が少ないので終了します"
     fi
 
     h=$(date +%H | sed 's/^0//')

@@ -83,7 +83,7 @@ def fetch_forecast(lat, lon):
     url = (
         "https://api.open-meteo.com/v1/forecast"
         f"?latitude={lat}&longitude={lon}&timezone=Asia%2FTokyo&forecast_days=6&wind_speed_unit=ms"
-        "&current=temperature_2m,apparent_temperature,weather_code,relative_humidity_2m,wind_speed_10m,surface_pressure,is_day"
+        "&current=temperature_2m,apparent_temperature,weather_code,relative_humidity_2m,wind_speed_10m,pressure_msl,is_day"
         "&hourly=temperature_2m,precipitation_probability,weather_code,snowfall"
         "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,snowfall_sum"
     )
@@ -123,13 +123,17 @@ def fetch_warnings(office, area):
         print(f"警報の取得に失敗しました: {type(e).__name__}", file=sys.stderr)
         return None
     codes = []
-    for report in reports:  # 要素ごと（大雨、風、雪…）に別の報告になっている
-        for item in report["warning"]["class20Items"]:
-            if item["areaCode"] != area:
-                continue
-            for kind in item["kinds"]:
-                if kind.get("status") in ("発表", "継続") and kind.get("code") not in codes:
-                    codes.append(kind["code"])
+    try:  # データの形が想定と違っても、天気の画像は作る
+        for report in reports:  # 要素ごと（大雨、風、雪…）に別の報告になっている
+            for item in report["warning"]["class20Items"]:
+                if item["areaCode"] != area:
+                    continue
+                for kind in item["kinds"]:
+                    if kind.get("status") in ("発表", "継続") and kind.get("code") not in codes:
+                        codes.append(kind["code"])
+    except Exception as e:
+        print(f"警報データを読めませんでした: {type(e).__name__}", file=sys.stderr)
+        return None
     # 警報（注意報以外）を先に並べる
     names = [WARNING_NAMES.get(c, f"コード{c}") for c in codes]
     return sorted(names, key=lambda n: n.endswith("注意報"))
@@ -187,7 +191,7 @@ def draw_info(d, cur, daily, hourly, now):
         (ICON["umbrella"], rain_value, rain_label),
         (ICON["humidity"], f"{cur['relative_humidity_2m']}%", "湿度"),
         (ICON["wind"], f"{cur['wind_speed_10m']:.0f}m/s", "風速"),
-        (ICON["barometer"], f"{cur['surface_pressure']:.0f}", "気圧 hPa"),
+        (ICON["barometer"], f"{cur['pressure_msl']:.0f}", "気圧 hPa"),
     ]
     top, cw = 340, (W - 56) / 4
     d.line((28, top, W - 28, top), fill=LIGHT, width=1)

@@ -16,7 +16,7 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false   # 公開の途中で中断しない
 
 jobs:
   render:
@@ -39,6 +39,7 @@ jobs:
           DASH_JMA_OFFICE: ${{ secrets.DASH_JMA_OFFICE }}
           DASH_JMA_AREA: ${{ secrets.DASH_JMA_AREA }}
       - if: github.event.schedule == '17 3 * * 1'
+        continue-on-error: true   # 失敗しても画像の公開は続ける
         run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/dashboard.yml/enable"
         env:
           GH_TOKEN: ${{ github.token }}
