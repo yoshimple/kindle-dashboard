@@ -1,0 +1,5 @@
+*.png
+.local_env
+public/
+__pycache__/
+.DS_Store
