@@ -4,6 +4,8 @@
 # - FETCH_MINUTES の分にWi-Fiで画像を取得して全面を描き直す
 # - NIGHT_START〜NIGHT_END 時台は停止して「夜間停止中」を表示する
 # - USBケーブルを挿す（充電が始まる）と終了し、通常のKindle画面に戻る
+# - ヘッダー線の下に電池残量を出し、20%未満は反転表示で警告。天気の取得が70分以上成功しないと取得時刻を出す
+# - 天気を取りに行くたびに ntpdate で時刻を合わせる
 # 参考: pascalw/kindle-dash
 
 DIR=/mnt/us/dashboard
@@ -17,6 +19,10 @@ RTC=/dev/rtc1
 FETCH_MINUTES="10 40"   # 毎時この分に画像を取りに行く（Actionsは :00/:30 実行だが遅れることがある）
 NIGHT_START=1           # 1:00 から
 NIGHT_END=7             # 7:00 まで停止
+STALE_SECS=4200         # 最後の取得成功からこれ以上たったら「天気が古い」目印を出す
+LOW_BATTERY=20
+LAST_OK=0               # 最後に取得に成功した時刻（epoch秒）
+LAST_STATUS=""
 
 log() {
     [ -f "$LOG" ] && [ "$(wc -c < "$LOG")" -gt 200000 ] && mv "$LOG" "$LOG.old"
@@ -36,14 +42,21 @@ wifi_up() {
     return 1
 }
 
+# 戻り値: 0=新しい画像を取得 / 2=前回と同じ画像 / 1=失敗
 fetch() {
     if ! wifi_up; then
         log "wifi: not connected"
         return 1
     fi
+    ntpdate pool.ntp.org >/dev/null 2>&1 || log "ntpdate failed"
     if curl -fsS --max-time 30 -o "$IMG.new" "$URL"; then
+        LAST_OK=$(date +%s)
+        if [ -f "$IMG" ] && [ "$(md5sum < "$IMG.new")" = "$(md5sum < "$IMG")" ]; then
+            rm -f "$IMG.new"
+            return 2
+        fi
         mv "$IMG.new" "$IMG"
-        log "fetch ok, battery $(lipc-get-prop com.lab126.powerd battLevel)%"
+        log "fetch ok, battery $(battery)%"
         return 0
     fi
     log "fetch failed"
@@ -51,8 +64,28 @@ fetch() {
     return 1
 }
 
+battery() { lipc-get-prop com.lab126.powerd battLevel 2>/dev/null; }
+
 draw_image() {
     [ -f "$IMG" ] && $FBINK -q -c -f -g file="$IMG"
+    LAST_STATUS=""   # 全面を描き直したので、ステータス行も描き直す
+}
+
+# ヘッダー線の下（left=28..420, top=114..140）に電池残量などを出す。内容が変わったときだけ描く。
+STATUS_BOX="top=114,bottom=660,left=28,right=180,padding=BOTH"
+draw_status() {
+    b=$(battery)
+    if [ -n "$b" ] && [ "$b" -lt "$LOW_BATTERY" ]; then
+        text="電池${b}%・要充電"; invert="-h"
+    else
+        text="電池${b}%"; invert=""
+    fi
+    if [ "$LAST_OK" -gt 0 ] && [ $(( $(date +%s) - LAST_OK )) -gt "$STALE_SECS" ]; then
+        text="$text・天気は$(date -d "@$LAST_OK" +%H:%M 2>/dev/null)のまま"
+    fi
+    [ "$text$invert" = "$LAST_STATUS" ] && return
+    $FBINK -q $invert -M -t regular="$JP_FONT",px=17,$STATUS_BOX "$text"
+    LAST_STATUS="$text$invert"
 }
 
 # 時計の枠（left=20..330, top=8..104）を1回の書き換えで描く。文字が枠に収まらないと何も描かれないので px=96 まで。
@@ -134,5 +167,6 @@ while true; do
         need_fetch=0
     fi
     draw_clock
+    draw_status
     sleep_for "$(secs_to_next_minute)"
 done
