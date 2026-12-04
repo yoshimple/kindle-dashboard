@@ -99,10 +99,10 @@ CLOCK_BOX = (20, 8, 330, 104)
 
 def draw_header(d, now, clock_preview=False):
     if clock_preview:  # Mac上での見た目確認用。本番ではKindleが描く
-        cx, cy = (CLOCK_BOX[0] + CLOCK_BOX[2]) / 2, (CLOCK_BOX[1] + CLOCK_BOX[3]) / 2
-        d.text((cx, cy), f"{now:%H:%M}", font=font("bold", 96), fill=BLACK, anchor="mm")
+        cy = (CLOCK_BOX[1] + CLOCK_BOX[3]) / 2  # Kindle側と同じく左寄せ
+        d.text((CLOCK_BOX[0] + 8, cy), f"{now:%H:%M}", font=font("bold", 84), fill=BLACK, anchor="lm")
     d.text((W - 28, 52), f"{now.month}月{now.day}日 {WEEKDAYS[now.weekday()]}", font=font("bold", 38), fill=BLACK, anchor="rs")
-    d.text((W - 28, 92), f"{now:%H:%M} 天気更新", font=font("regular", 20), fill=DARK, anchor="rs")
+    d.text((W - 28, 94), f"{now:%H:%M} 天気更新", font=font("regular", 14), fill=MID, anchor="rs")
     d.line((28, 110, W - 28, 110), fill=BLACK, width=3)
 
 
