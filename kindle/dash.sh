@@ -3,7 +3,7 @@
 # - 1分ごとに左上へ時計を描き、それ以外の時間は省電力の待機（suspend to RAM）で寝る
 # - FETCH_MINUTES の分にWi-Fiで画像を取得して全面を描き直す
 # - NIGHT_START〜NIGHT_END 時台は停止して「夜間停止中」を表示する
-# - USBケーブルを挿す（充電が始まる）と終了し、通常のKindle画面に戻る
+# - USBケーブルを挿す（充電が始まる）か、電源ボタンを押すと終了し、通常のKindle画面に戻る
 # - 右上の「天気更新」の左に電池残量を出し、20%未満は黒の太字で警告
 # - 天気を取りに行くたびに ntpdate で時刻を合わせる
 # 参考: pascalw/kindle-dash
@@ -109,7 +109,16 @@ sleep_for() {
         sleep "$s"
     else
         sleep 1   # 画面の書き換えが終わるのを待ってから待機に入る
-        rtcwake -d "$RTC" -m mem -s "$((s - 1))" >/dev/null 2>&1 || sleep "$s"
+        t0=$(date +%s)
+        if ! rtcwake -d "$RTC" -m mem -s "$((s - 1))" >/dev/null 2>&1; then
+            sleep "$s"
+            return
+        fi
+        # 予定より5秒以上早く起きた = 電源ボタンで起こされた → 終了してホームへ戻る
+        if [ $(( $(date +%s) - t0 )) -lt $((s - 6)) ]; then
+            log "woken early (power button)"
+            cleanup
+        fi
     fi
 }
 
@@ -122,8 +131,17 @@ secs_to_night_end() {
 
 cleanup() {
     log "stop"
+    $FBINK -q -c -f -m -M -t regular="$JP_FONT",px=30 "ホームに戻っています…"
     lipc-set-prop com.lab126.powerd preventScreenSaver 0
     start lab126_gui >/dev/null 2>&1
+    # 画面を起動し直してもホームが描かれないことがあるので、準備ができたらホームを開く（約1分かかる）
+    i=0
+    while [ $i -lt 180 ] && [ "$(lipc-get-prop -q com.lab126.kaf frameworkStarted 2>/dev/null)" != "1" ]; do
+        sleep 2
+        i=$((i + 2))
+    done
+    sleep 10
+    lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home
     exit 0
 }
 
