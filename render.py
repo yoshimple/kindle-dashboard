@@ -95,14 +95,22 @@ def fetch_forecast(lat, lon):
 
 # 時計の描画領域 (left, top, right, bottom)。ここは空けておき、Kindle側が1分ごとに時刻を描く。
 CLOCK_BOX = (20, 8, 330, 104)
+CLOCK_TOP, CLOCK_BASELINE = 29, 83
 
 
 def draw_header(d, now, clock_preview=False):
     if clock_preview:  # Mac上での見た目確認用。本番ではKindleが描く
-        cy = (CLOCK_BOX[1] + CLOCK_BOX[3]) / 2  # Kindle側と同じく左寄せ
-        d.text((CLOCK_BOX[0] + 8, cy), f"{now:%H:%M}", font=font("bold", 84), fill=BLACK, anchor="lm")
-    d.text((W - 28, 52), f"{now.month}月{now.day}日 {WEEKDAYS[now.weekday()]}", font=font("bold", 38), fill=BLACK, anchor="rs")
-    d.text((W - 28, 94), f"{now:%H:%M} 天気更新", font=font("regular", 14), fill=MID, anchor="rs")
+        d.text((33, CLOCK_BASELINE), f"{now:%H:%M}", font=font("bold", 76), fill=BLACK, anchor="ls")
+    # Kindleが描く時計の数字は上端 y=29・下端 y=83（実機の画面から計測）。
+    # 日付の上端を29に、更新時刻の基準線を83にそろえ、日付は収まる範囲で最大にする。
+    date = f"{now.month}月{now.day}日 {WEEKDAYS[now.weekday()]}"
+    for size in range(60, 30, -1):
+        left, top, right, bottom = d.textbbox((0, 0), date, font=font("bold", size), anchor="ls")
+        if bottom - top <= 42 and right - left <= W - 28 - 270:
+            break
+    digit_top = d.textbbox((0, 0), str(now.month), font=font("bold", size), anchor="ls")[1]  # 数字の上端でそろえる
+    d.text((W - 28, CLOCK_TOP - digit_top), date, font=font("bold", size), fill=BLACK, anchor="rs")
+    d.text((W - 28, CLOCK_BASELINE), f"{now:%H:%M} 天気更新", font=font("regular", 12), fill=MID, anchor="rs")
     d.line((28, 110, W - 28, 110), fill=BLACK, width=3)
 
 

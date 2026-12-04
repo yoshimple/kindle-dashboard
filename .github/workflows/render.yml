@@ -18,6 +18,7 @@ concurrency:
 jobs:
   render:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     environment:
       name: github-pages
     steps:
@@ -25,7 +26,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends fonts-noto-cjk
+        timeout-minutes: 5
       - run: pip install pillow
       - run: mkdir -p public && python render.py public/dashboard.png
         env:
