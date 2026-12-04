@@ -132,16 +132,14 @@ secs_to_night_end() {
 cleanup() {
     log "stop"
     $FBINK -q -c -f -m -M -t regular="$JP_FONT",px=30 "ホームに戻っています…"
+    sleep 1
+    before=$(head -c 486400 /dev/fb0 | md5sum)
     lipc-set-prop com.lab126.powerd preventScreenSaver 0
     start lab126_gui >/dev/null 2>&1
-    # 画面を起動し直してもホームが描かれないことがあるので、準備ができたらホームを開く（約1分かかる）
-    i=0
-    while [ $i -lt 180 ] && [ "$(lipc-get-prop -q com.lab126.kaf frameworkStarted 2>/dev/null)" != "1" ]; do
-        sleep 2
-        i=$((i + 2))
-    done
-    sleep 10
-    lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home
+    # 通常は1分ほどでKindleがホームを描く。まれに描かれないまま止まるので、
+    # 2分半たっても画面が変わっていなければホームを開く（早く送ると「アプリケーションエラー」になる）。
+    sleep 150
+    [ "$(head -c 486400 /dev/fb0 | md5sum)" = "$before" ] && lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home
     exit 0
 }
 
