@@ -7,6 +7,7 @@
 # - 右上の「天気更新」の左に電池残量を出し、20%未満は黒の太字で警告
 # - 天気を取りに行くたびに ntpdate で時刻を合わせ、取り終えたらWi-Fiを切る（電池の節約）
 # - 起動時は保存済みの画像と時計を先に描き、天気の取得はそのあとにする（すぐ表示するため）
+# - 実行中はフロントライトを消す（待機のたびに点滅するため）。終了時に元の明るさへ戻す
 # 参考: pascalw/kindle-dash
 
 DIR=/mnt/us/dashboard
@@ -144,6 +145,7 @@ cleanup() {
     sleep 1
     before=$(head -c 486400 /dev/fb0 | md5sum)
     lipc-set-prop com.lab126.powerd preventScreenSaver 0
+    [ -n "$FL_SAVED" ] && lipc-set-prop com.lab126.powerd flIntensity "$FL_SAVED"   # ライトを元の明るさに戻す
     lipc-set-prop com.lab126.cmd wirelessEnable 1   # 取得のたびに切っていたWi-Fiを元に戻す
     start lab126_gui >/dev/null 2>&1
     # 通常は1分ほどでKindleがホームを描く。まれに描かれないまま止まるので、
@@ -170,6 +172,8 @@ charging && was_charging=1
 stop lab126_gui >/dev/null 2>&1
 usleep 1500000   # GUIの終了時の描画が終わるのを待つ（KOReaderは1.25秒）
 lipc-set-prop com.lab126.powerd preventScreenSaver 1
+FL_SAVED=$(lipc-get-prop com.lab126.powerd flIntensity 2>/dev/null)
+lipc-set-prop com.lab126.powerd flIntensity 0
 # 保存済みの画像と時計を先に描き、天気の取得はメインループに任せる（夜間なら取得せず夜間表示になる）
 draw_image
 h=$(date +%H | sed 's/^0//')
