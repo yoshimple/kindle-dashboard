@@ -131,6 +131,7 @@ secs_to_night_end() {
 
 cleanup() {
     log "stop"
+    date +%s > "$DIR/last_stop"   # dash_start.sh が終了直後の自動再実行を見分けるのに使う
     $FBINK -q -c -f -m -M -t regular="$JP_FONT",px=30 "ホームに戻っています…"
     sleep 1
     before=$(head -c 486400 /dev/fb0 | md5sum)
