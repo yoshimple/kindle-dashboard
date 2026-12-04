@@ -3,7 +3,7 @@
 # - 1分ごとに左上へ時計を描き、それ以外の時間は省電力の待機（suspend to RAM）で寝る
 # - FETCH_MINUTES の分にWi-Fiで画像を取得して全面を描き直す
 # - NIGHT_START〜NIGHT_END 時台は停止して「夜間停止中」を表示する
-# - USBケーブルを挿す（充電が始まる）か、電源ボタンを押すと終了し、通常のKindle画面に戻る
+# - USBケーブルを挿す（充電が始まる）か、待機中に電源ボタンを押すと終了し、通常のKindle画面に戻る
 # - 右上の「天気更新」の左に電池残量を出し、20%未満は黒の太字で警告
 # - 天気を取りに行くたびに ntpdate で時刻を合わせる
 # 参考: pascalw/kindle-dash
@@ -103,22 +103,23 @@ draw_night() {
 # 指定秒数だけ省電力の待機に入り、RTCで起きる。
 # USB接続中（充電中）に待機すると再起動するため、そのときは普通に sleep する。
 sleep_for() {
-    s=$1
-    [ "$s" -lt 5 ] && s=5
-    if charging; then
+    s=$(($1 - 1))
+    [ "$s" -lt 4 ] && s=4
+    sleep 1   # 画面の書き換えが終わるのを待つ
+    # 充電していないと確認できたときだけ待機に入る（状態が取れないときも待機しない）
+    if [ "$(lipc-get-prop com.lab126.powerd isCharging 2>/dev/null)" != "0" ]; then
         sleep "$s"
-    else
-        sleep 1   # 画面の書き換えが終わるのを待ってから待機に入る
-        t0=$(date +%s)
-        if ! rtcwake -d "$RTC" -m mem -s "$((s - 1))" >/dev/null 2>&1; then
-            sleep "$s"
-            return
-        fi
-        # 予定より5秒以上早く起きた = 電源ボタンで起こされた → 終了してホームへ戻る
-        if [ $(( $(date +%s) - t0 )) -lt $((s - 6)) ]; then
-            log "woken early (power button)"
-            cleanup
-        fi
+        return
+    fi
+    t0=$(date +%s)
+    if ! rtcwake -d "$RTC" -m mem -s "$s" >/dev/null 2>&1; then
+        sleep "$s"
+        return
+    fi
+    # 予定より5秒以上早く起きた = 電源ボタンで起こされた → 終了してホームへ戻る
+    if [ $(( $(date +%s) - t0 )) -le $((s - 5)) ]; then
+        log "woken early (power button)"
+        cleanup
     fi
 }
 
@@ -130,6 +131,7 @@ secs_to_night_end() {
 }
 
 cleanup() {
+    trap '' INT TERM   # 終了処理の途中でもう一度呼ばれないようにする
     log "stop"
     $FBINK -q -c -f -m -M -t regular="$JP_FONT",px=30 "ホームに戻っています…"
     sleep 1
@@ -143,12 +145,14 @@ cleanup() {
     exit 0
 }
 
+# 二重起動を防ぐ。ロックは終了処理を含めてプロセスが終わるまで持つ。
+exec 9>/tmp/dashboard.lock || exit 1
+flock -n 9 || exit 0
 # 引数なしは /etc/upstart/dashboard.conf からの自動起動。この起動はKindleの画面が立ち上がるたび
-# （ダッシュボード終了後も）に来るので、本体の起動後1回だけにする。/tmp は再起動で消える。
-if [ "$1" != "manual" ]; then
-    [ -f /tmp/dashboard_autostarted ] && exit 0
-    touch /tmp/dashboard_autostarted
-fi
+# （ダッシュボード終了後も）に来るので、本体の起動後1回だけにする。手動で始めたときも印を付け、
+# 終了後に自動起動で再開しないようにする。/tmp は再起動で消える。
+[ "$1" != "manual" ] && [ -f /tmp/dashboard_autostarted ] && exit 0
+touch /tmp/dashboard_autostarted
 
 trap cleanup INT TERM
 
