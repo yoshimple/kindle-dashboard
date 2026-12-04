@@ -10,6 +10,7 @@ DASH_LAT / DASH_LON で渡す（公開リポジトリにはコミットしない
 import json
 import os
 import sys
+import time
 import urllib.request
 from datetime import datetime
 from pathlib import Path
@@ -86,11 +87,14 @@ def fetch_forecast(lat, lon):
         "&hourly=temperature_2m,precipitation_probability"
         "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"
     )
-    try:
-        with urllib.request.urlopen(url, timeout=20) as res:
-            return json.load(res)
-    except Exception as e:  # URLに座標が入るので、エラー表示にURLを出さない
-        sys.exit(f"天気の取得に失敗しました: {type(e).__name__}")
+    for attempt in range(3):  # 一時的な通信エラーに備えて3回まで試す
+        try:
+            with urllib.request.urlopen(url, timeout=30) as res:
+                return json.load(res)
+        except Exception as e:  # URLに座標が入るので、エラー表示にURLを出さない
+            err = type(e).__name__
+            time.sleep(10 * (attempt + 1))
+    sys.exit(f"天気の取得に失敗しました: {err}")
 
 
 # 時計の描画領域 (left, top, right, bottom)。ここは空けておき、Kindle側が1分ごとに時刻を描く。
