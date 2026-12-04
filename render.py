@@ -84,8 +84,8 @@ def fetch_forecast(lat, lon):
         "https://api.open-meteo.com/v1/forecast"
         f"?latitude={lat}&longitude={lon}&timezone=Asia%2FTokyo&forecast_days=6&wind_speed_unit=ms"
         "&current=temperature_2m,apparent_temperature,weather_code,relative_humidity_2m,wind_speed_10m,surface_pressure,is_day"
-        "&hourly=temperature_2m,precipitation_probability"
-        "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"
+        "&hourly=temperature_2m,precipitation_probability,weather_code,snowfall"
+        "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,snowfall_sum"
     )
     for attempt in range(3):  # 一時的な通信エラーに備えて3回まで試す
         try:
@@ -97,9 +97,48 @@ def fetch_forecast(lat, lon):
     sys.exit(f"天気の取得に失敗しました: {err}")
 
 
+# 気象庁の警報・注意報コード -> 名前（気象庁サイトのコード表より。2026年の新しい防災気象情報）
+WARNING_NAMES = {
+    "10": "大雨注意報", "03": "大雨警報", "43": "大雨危険警報", "33": "大雨特別警報",
+    "29": "土砂災害注意報", "09": "土砂災害警報", "49": "土砂災害危険警報", "39": "土砂災害特別警報",
+    "19": "高潮注意報", "08": "高潮警報", "48": "高潮危険警報", "38": "高潮特別警報",
+    "15": "強風注意報", "05": "暴風警報", "35": "暴風特別警報",
+    "13": "風雪注意報", "02": "暴風雪警報", "32": "暴風雪特別警報",
+    "12": "大雪注意報", "06": "大雪警報", "36": "大雪特別警報",
+    "16": "波浪注意報", "07": "波浪警報", "37": "波浪特別警報",
+    "14": "雷注意報", "17": "融雪注意報", "20": "濃霧注意報", "21": "乾燥注意報", "22": "なだれ注意報",
+    "23": "低温注意報", "24": "霜注意報", "25": "着氷注意報", "26": "着雪注意報",
+}
+
+
+def fetch_warnings(office, area):
+    """発表中の警報・注意報の名前のリスト。取得できなければ None（画像の生成は止めない）"""
+    if not office or not area:
+        return None
+    try:
+        url = f"https://www.jma.go.jp/bosai/warning/data/r8/{office}.json"
+        with urllib.request.urlopen(url, timeout=30) as res:
+            reports = json.load(res)
+    except Exception as e:  # URLに地域コードが入るので、エラー表示にURLを出さない
+        print(f"警報の取得に失敗しました: {type(e).__name__}", file=sys.stderr)
+        return None
+    codes = []
+    for report in reports:  # 要素ごと（大雨、風、雪…）に別の報告になっている
+        for item in report["warning"]["class20Items"]:
+            if item["areaCode"] != area:
+                continue
+            for kind in item["kinds"]:
+                if kind.get("status") in ("発表", "継続") and kind.get("code") not in codes:
+                    codes.append(kind["code"])
+    # 警報（注意報以外）を先に並べる
+    names = [WARNING_NAMES.get(c, f"コード{c}") for c in codes]
+    return sorted(names, key=lambda n: n.endswith("注意報"))
+
+
 # 時計の描画領域 (left, top, right, bottom)。ここは空けておき、Kindle側が1分ごとに時刻を描く。
 CLOCK_BOX = (20, 8, 330, 104)
 CLOCK_TOP, CLOCK_BASELINE = 29, 83
+# ヘッダー線の下 (28..330, 114..140) も空けておく。Kindle側が電池残量や「天気が古い」の目印を描く。
 
 
 def draw_header(d, now, clock_preview=False):
@@ -127,9 +166,25 @@ def draw_current(d, cur, daily):
            font=font("regular", 24), fill=BLACK, anchor="mm")
 
 
-def draw_info(d, cur, daily):
+def umbrella(hourly, now):
+    """これから12時間の雨・雪の目安 -> (表示, 説明)"""
+    now_key = now.strftime("%Y-%m-%dT%H:00")
+    start = next((i for i, t in enumerate(hourly["time"]) if t >= now_key), 0)
+    idx = range(start, min(start + 12, len(hourly["time"])))
+    probs = [hourly["precipitation_probability"][i] or 0 for i in idx]
+    peak = max(probs, default=0)
+    if peak < 50:
+        return "傘なし", f"12時間 最大{peak}%"
+    first = next(i for i in idx if (hourly["precipitation_probability"][i] or 0) >= 50)
+    snow_codes = {71, 73, 75, 77, 85, 86}
+    snowy = any((hourly["snowfall"][i] or 0) > 0 or hourly["weather_code"][i] in snow_codes for i in idx)
+    return ("雪あり" if snowy else "傘あり"), f"{int(hourly['time'][first][11:13])}時から 最大{peak}%"
+
+
+def draw_info(d, cur, daily, hourly, now):
+    rain_value, rain_label = umbrella(hourly, now)
     cells = [
-        (ICON["umbrella"], f"{daily['precipitation_probability_max'][0]}%", "降水確率"),
+        (ICON["umbrella"], rain_value, rain_label),
         (ICON["humidity"], f"{cur['relative_humidity_2m']}%", "湿度"),
         (ICON["wind"], f"{cur['wind_speed_10m']:.0f}m/s", "風速"),
         (ICON["barometer"], f"{cur['surface_pressure']:.0f}", "気圧 hPa"),
@@ -144,8 +199,8 @@ def draw_info(d, cur, daily):
     d.line((28, top + 100, W - 28, top + 100), fill=LIGHT, width=1)
 
 
-def draw_hourly(d, hourly, now):
-    """今後24時間の気温（折れ線）と降水確率（棒）"""
+def draw_hourly(d, hourly, now, warnings):
+    """今後24時間の気温（折れ線）と降水確率（棒）。警報・注意報が出ていれば見出しの位置に黒帯で出す"""
     now_key = now.strftime("%Y-%m-%dT%H:00")
     start = next((i for i, t in enumerate(hourly["time"]) if t >= now_key), 0)
     idx = list(range(start, min(start + 25, len(hourly["time"]))))
@@ -153,7 +208,15 @@ def draw_hourly(d, hourly, now):
     probs = [hourly["precipitation_probability"][i] or 0 for i in idx]
 
     left, right, top, bottom = 40, W - 40, 495, 612
-    d.text((28, 470), "24時間の気温と降水確率", font=font("regular", 20), fill=DARK, anchor="ls")
+    if warnings:
+        text = "・".join(warnings)
+        size = 22
+        while size > 14 and d.textlength(text, font=font("bold", size)) > W - 56 - 20:
+            size -= 1
+        d.rectangle((28, 448, W - 28, 480), fill=BLACK)
+        d.text((W / 2, 464), text, font=font("bold", size), fill=255, anchor="mm")
+    else:
+        d.text((28, 470), "24時間の気温と降水確率", font=font("regular", 20), fill=DARK, anchor="ls")
     step = (right - left) / (len(idx) - 1)
     lo, hi = min(temps), max(temps)
     span = max(hi - lo, 4)
@@ -190,16 +253,20 @@ def draw_daily(d, daily, now):
         d.text((x, top + 54), icon, font=font("icon", 36), fill=BLACK, anchor="mm")
         d.text((x, top + 90), f"{daily['temperature_2m_max'][n]:.0f}°", font=font("bold", 24), fill=BLACK, anchor="rm")
         d.text((x + 4, top + 90), f"/{daily['temperature_2m_min'][n]:.0f}°", font=font("regular", 20), fill=DARK, anchor="lm")
-        d.text((x, top + 116), f"☂{daily['precipitation_probability_max'][n]}%", font=font("regular", 18), fill=DARK, anchor="mm")
+        snow = daily["snowfall_sum"][n] or 0
+        if snow >= 0.5:  # 雪の日は降雪量を出す
+            d.text((x, top + 116), f"雪{snow:.0f}cm", font=font("bold", 18), fill=BLACK, anchor="mm")
+        else:
+            d.text((x, top + 116), f"☂{daily['precipitation_probability_max'][n]}%", font=font("regular", 18), fill=DARK, anchor="mm")
 
 
-def render(data, now, clock_preview=False):
+def render(data, now, warnings=None, clock_preview=False):
     img = Image.new("L", (W, H), 255)
     d = ImageDraw.Draw(img)
     draw_header(d, now, clock_preview)
     draw_current(d, data["current"], data["daily"])
-    draw_info(d, data["current"], data["daily"])
-    draw_hourly(d, data["hourly"], now)
+    draw_info(d, data["current"], data["daily"], data["hourly"], now)
+    draw_hourly(d, data["hourly"], now, warnings)
     draw_daily(d, data["daily"], now)
     return img
 
@@ -208,7 +275,8 @@ def main():
     out = Path(sys.argv[1] if len(sys.argv) > 1 else HERE / "dashboard.png")
     data = fetch_forecast(os.environ["DASH_LAT"], os.environ["DASH_LON"])
     now = datetime.now(ZoneInfo("Asia/Tokyo")).replace(tzinfo=None)
-    render(data, now, os.environ.get("CLOCK_PREVIEW") == "1").save(out, optimize=True)
+    warnings = fetch_warnings(os.environ.get("DASH_JMA_OFFICE"), os.environ.get("DASH_JMA_AREA"))
+    render(data, now, warnings, os.environ.get("CLOCK_PREVIEW") == "1").save(out, optimize=True)
     print(out)
 
 

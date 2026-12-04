@@ -4,10 +4,13 @@ on:
   schedule:
     # 30分ごと。日本時間 1:00〜6:59（UTC 16:00〜21:59）は止める
     - cron: "*/30 0-15,22-23 * * *"
+    # 週1回（月曜 12:17 JST）: 60日間の無活動で定期実行が止まらないよう、ワークフローを再有効化する
+    - cron: "17 3 * * 1"
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: write
   pages: write
   id-token: write
 
@@ -33,6 +36,12 @@ jobs:
         env:
           DASH_LAT: ${{ secrets.DASH_LAT }}
           DASH_LON: ${{ secrets.DASH_LON }}
+          DASH_JMA_OFFICE: ${{ secrets.DASH_JMA_OFFICE }}
+          DASH_JMA_AREA: ${{ secrets.DASH_JMA_AREA }}
+      - if: github.event.schedule == '17 3 * * 1'
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/render.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: public
