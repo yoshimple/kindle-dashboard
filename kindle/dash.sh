@@ -4,7 +4,7 @@
 # - FETCH_MINUTES の分にWi-Fiで画像を取得して全面を描き直す
 # - NIGHT_START〜NIGHT_END 時台は停止して「夜間停止中」を表示する
 # - USBケーブルを挿す（充電が始まる）と終了し、通常のKindle画面に戻る
-# - ヘッダー線の下に電池残量を出し、20%未満は反転表示で警告。天気の取得が70分以上成功しないと取得時刻を出す
+# - 右上の「天気更新」の左に電池残量を出し、20%未満は黒の太字で警告
 # - 天気を取りに行くたびに ntpdate で時刻を合わせる
 # 参考: pascalw/kindle-dash
 
@@ -15,13 +15,12 @@ LOG=$DIR/dash.log
 FBINK=/mnt/us/libkh/bin/fbink
 CLOCK_FONT=/usr/java/lib/fonts/Amazon-Ember-Bold.ttf
 JP_FONT=/usr/java/lib/fonts/TBGothicBold_213.ttf
+JP_MED_FONT=/usr/java/lib/fonts/TBGothicMed_213.ttf
 RTC=/dev/rtc1
 FETCH_MINUTES="10 40"   # 毎時この分に画像を取りに行く（Actionsは :00/:30 実行だが遅れることがある）
 NIGHT_START=1           # 1:00 から
 NIGHT_END=7             # 7:00 まで停止
-STALE_SECS=4200         # 最後の取得成功からこれ以上たったら「天気が古い」目印を出す
 LOW_BATTERY=20
-LAST_OK=0               # 最後に取得に成功した時刻（epoch秒）
 LAST_STATUS=""
 
 log() {
@@ -50,7 +49,6 @@ fetch() {
     fi
     ntpdate pool.ntp.org >/dev/null 2>&1 || log "ntpdate failed"
     if curl -fsS --max-time 30 -o "$IMG.new" "$URL"; then
-        LAST_OK=$(date +%s)
         if [ -f "$IMG" ] && [ "$(md5sum < "$IMG.new")" = "$(md5sum < "$IMG")" ]; then
             rm -f "$IMG.new"
             return 2
@@ -71,21 +69,21 @@ draw_image() {
     LAST_STATUS=""   # 全面を描き直したので、ステータス行も描き直す
 }
 
-# ヘッダー線の下（left=28..420, top=114..140）に電池残量などを出す。内容が変わったときだけ描く。
-STATUS_BOX="top=114,bottom=660,left=28,right=180,padding=BOTH"
+# 画像の「HH:MM 天気更新」（x=485..572）の左に電池残量を右端 x=475 でそろえて描く。内容が変わったときだけ描く。
+# FBInkのTTFは右寄せできないので、実機で測った文字幅（数字1桁=8px）から左端を決める。
+# 普段は灰色、LOW_BATTERY 未満は黒の太字で「要充電」を付ける。
 draw_status() {
     b=$(battery)
-    if [ -n "$b" ] && [ "$b" -lt "$LOW_BATTERY" ]; then
-        text="電池${b}%・要充電"; invert="-h"
+    [ -n "$b" ] || return
+    if [ "$b" -lt "$LOW_BATTERY" ]; then
+        text="電池${b}%・要充電"; left=$((380 - 8 * ${#b})); opts="-t regular=$JP_FONT"
     else
-        text="電池${b}%"; invert=""
+        text="電池${b}%"; left=$((437 - 8 * ${#b})); opts="-C GRAY8 -t regular=$JP_MED_FONT"
     fi
-    if [ "$LAST_OK" -gt 0 ] && [ $(( $(date +%s) - LAST_OK )) -gt "$STALE_SECS" ]; then
-        text="$text・天気は$(date -d "@$LAST_OK" +%H:%M 2>/dev/null)のまま"
-    fi
-    [ "$text$invert" = "$LAST_STATUS" ] && return
-    $FBINK -q $invert -M -t regular="$JP_FONT",px=17,$STATUS_BOX "$text"
-    LAST_STATUS="$text$invert"
+    [ "$text" = "$LAST_STATUS" ] && return
+    [ -n "$LAST_STATUS" ] && $FBINK -q -k top=71,left=350,width=134,height=21   # 前の文字（長いこともある）を消す
+    $FBINK -q $opts,px=14,top=71,bottom=708,left=$left,right=116,padding=BOTH "$text"
+    LAST_STATUS="$text"
 }
 
 # 時計の枠（left=20..330, top=8..104）を1回の書き換えで描く。文字が枠に収まらないと何も描かれないので px=96 まで。

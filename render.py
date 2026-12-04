@@ -138,7 +138,7 @@ def fetch_warnings(office, area):
 # 時計の描画領域 (left, top, right, bottom)。ここは空けておき、Kindle側が1分ごとに時刻を描く。
 CLOCK_BOX = (20, 8, 330, 104)
 CLOCK_TOP, CLOCK_BASELINE = 29, 83
-# ヘッダー線の下 (28..420, 114..140) も空けておく。Kindle側が電池残量や「天気が古い」の目印を描く。
+# 「HH:MM 天気更新」(x=485..572) の左 (x<=475, y=66..88) は空けておく。Kindle側が電池残量を描く。
 
 
 def draw_header(d, now, clock_preview=False):
