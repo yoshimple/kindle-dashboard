@@ -5,7 +5,8 @@
 # - NIGHT_START〜NIGHT_END 時台は停止して「夜間停止中」を表示する
 # - USBケーブルを挿す（充電が始まる）か、待機中に電源ボタンを押すと終了し、通常のKindle画面に戻る
 # - 右上の「天気更新」の左に電池残量を出し、20%未満は黒の太字で警告
-# - 天気を取りに行くたびに ntpdate で時刻を合わせる
+# - 天気を取りに行くたびに ntpdate で時刻を合わせ、取り終えたらWi-Fiを切る（電池の節約）
+# - 起動時は保存済みの画像と時計を先に描き、天気の取得はそのあとにする（すぐ表示するため）
 # 参考: pascalw/kindle-dash
 
 DIR=/mnt/us/dashboard
@@ -45,22 +46,28 @@ wifi_up() {
 fetch() {
     if ! wifi_up; then
         log "wifi: not connected"
+        wifi_off
         return 1
     fi
-    ntpdate pool.ntp.org >/dev/null 2>&1 || log "ntpdate failed"
-    if curl -fsS --max-time 30 -o "$IMG.new" "$URL"; then
-        if [ -f "$IMG" ] && [ "$(md5sum < "$IMG.new")" = "$(md5sum < "$IMG")" ]; then
-            rm -f "$IMG.new"
-            return 2
-        fi
-        mv "$IMG.new" "$IMG"
-        log "fetch ok, battery $(battery)%"
-        return 0
+    curl -fsS --max-time 30 -o "$IMG.new" "$URL"
+    ok=$?
+    timeout 20 ntpdate pool.ntp.org >/dev/null 2>&1 || log "ntpdate failed"
+    wifi_off
+    if [ $ok -ne 0 ]; then
+        log "fetch failed"
+        rm -f "$IMG.new"
+        return 1
     fi
-    log "fetch failed"
-    rm -f "$IMG.new"
-    return 1
+    if [ -f "$IMG" ] && [ "$(md5sum < "$IMG.new")" = "$(md5sum < "$IMG")" ]; then
+        rm -f "$IMG.new"
+        return 2
+    fi
+    mv "$IMG.new" "$IMG"
+    log "fetch ok, battery $(battery)%"
+    return 0
 }
+
+wifi_off() { lipc-set-prop com.lab126.cmd wirelessEnable 0; }
 
 battery() { lipc-get-prop com.lab126.powerd battLevel 2>/dev/null; }
 
@@ -137,6 +144,7 @@ cleanup() {
     sleep 1
     before=$(head -c 486400 /dev/fb0 | md5sum)
     lipc-set-prop com.lab126.powerd preventScreenSaver 0
+    lipc-set-prop com.lab126.cmd wirelessEnable 1   # 取得のたびに切っていたWi-Fiを元に戻す
     start lab126_gui >/dev/null 2>&1
     # 通常は1分ほどでKindleがホームを描く。まれに描かれないまま止まるので、
     # 2分半たっても画面が変わっていなければホームを開く（早く送ると「アプリケーションエラー」になる）。
@@ -160,11 +168,16 @@ log "start"
 was_charging=0
 charging && was_charging=1
 stop lab126_gui >/dev/null 2>&1
-sleep 3
+usleep 1500000   # GUIの終了時の描画が終わるのを待つ（KOReaderは1.25秒）
 lipc-set-prop com.lab126.powerd preventScreenSaver 1
-fetch
+# 保存済みの画像と時計を先に描き、天気の取得はメインループに任せる（夜間なら取得せず夜間表示になる）
 draw_image
-need_fetch=0
+h=$(date +%H | sed 's/^0//')
+if [ "$h" -lt "$NIGHT_START" ] || [ "$h" -ge "$NIGHT_END" ]; then
+    draw_clock
+    draw_status
+fi
+need_fetch=1
 
 while true; do
     # 充電していない状態からケーブルが挿されたら終了
