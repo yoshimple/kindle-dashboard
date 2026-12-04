@@ -131,7 +131,6 @@ secs_to_night_end() {
 
 cleanup() {
     log "stop"
-    date +%s > "$DIR/last_stop"   # dash_start.sh が終了直後の自動再実行を見分けるのに使う
     $FBINK -q -c -f -m -M -t regular="$JP_FONT",px=30 "ホームに戻っています…"
     sleep 1
     before=$(head -c 486400 /dev/fb0 | md5sum)
@@ -143,6 +142,13 @@ cleanup() {
     [ "$(head -c 486400 /dev/fb0 | md5sum)" = "$before" ] && lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home
     exit 0
 }
+
+# 引数なしは /etc/upstart/dashboard.conf からの自動起動。この起動はKindleの画面が立ち上がるたび
+# （ダッシュボード終了後も）に来るので、本体の起動後1回だけにする。/tmp は再起動で消える。
+if [ "$1" != "manual" ]; then
+    [ -f /tmp/dashboard_autostarted ] && exit 0
+    touch /tmp/dashboard_autostarted
+fi
 
 trap cleanup INT TERM
 
