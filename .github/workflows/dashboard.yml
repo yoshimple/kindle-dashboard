@@ -39,7 +39,7 @@ jobs:
           DASH_JMA_OFFICE: ${{ secrets.DASH_JMA_OFFICE }}
           DASH_JMA_AREA: ${{ secrets.DASH_JMA_AREA }}
       - if: github.event.schedule == '17 3 * * 1'
-        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/render.yml/enable"
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/dashboard.yml/enable"
         env:
           GH_TOKEN: ${{ github.token }}
       - uses: actions/upload-pages-artifact@v5
