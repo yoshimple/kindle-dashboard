@@ -32,7 +32,9 @@ log() {
     echo "$(date '+%F %T') $*" >> "$LOG"
 }
 
-charging() { [ "$(lipc-get-prop com.lab126.powerd isCharging 2>/dev/null)" = "1" ]; }
+# USBがつながっているか。満充電だと isCharging が 0 になることがあるので、電源の接続状態も見る。
+AC_ONLINE=/sys/class/power_supply/bd71827_ac/online
+charging() { [ "$(cat $AC_ONLINE 2>/dev/null)" = "1" ] || [ "$(lipc-get-prop com.lab126.powerd isCharging 2>/dev/null)" = "1" ]; }
 
 wifi_up() {
     lipc-set-prop com.lab126.cmd wirelessEnable 1
@@ -111,8 +113,9 @@ draw_clock() {
     $FBINK -q $flash -M -t regular="$CLOCK_FONT",px=96,$CLOCK_BOX "$(date +%H:%M)"
 }
 
+# px=30 だと枠に収まらず2行に折り返すので px=26（実機で1行に収まることを確認）
 draw_night() {
-    $FBINK -q -f -m -M -t regular="$JP_FONT",px=30,$CLOCK_BOX "夜間停止中・${NIGHT_END}時に再開"
+    $FBINK -q -f -m -M -t regular="$JP_FONT",px=26,$CLOCK_BOX "夜間停止中・${NIGHT_END}時に再開"
 }
 
 # 指定秒数だけ省電力の待機に入り、RTCで起きる。
@@ -121,8 +124,8 @@ sleep_for() {
     s=$(($1 - 1))
     [ "$s" -lt 4 ] && s=4
     sleep 1   # 画面の書き換えが終わるのを待つ
-    # 充電していないと確認できたときだけ待機に入る（状態が取れないときも待機しない）
-    if [ "$(lipc-get-prop com.lab126.powerd isCharging 2>/dev/null)" != "0" ]; then
+    # USBが外れていると確認できたときだけ待機に入る（状態が取れないときも待機しない）
+    if [ "$(cat $AC_ONLINE 2>/dev/null)" != "0" ] || [ "$(lipc-get-prop com.lab126.powerd isCharging 2>/dev/null)" != "0" ]; then
         sleep "$s"
         return
     fi
@@ -176,7 +179,7 @@ touch /tmp/dashboard_autostarted
 
 trap cleanup INT TERM
 
-log "start"
+log "start (usb=$(cat $AC_ONLINE 2>/dev/null) charging=$(lipc-get-prop com.lab126.powerd isCharging 2>/dev/null) battery=$(battery)%)"
 was_charging=0
 charging && was_charging=1
 stop lab126_gui >/dev/null 2>&1
