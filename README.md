@@ -44,6 +44,9 @@ flowchart LR
 3. **Kindle** の `dash.sh` が、毎時15分・45分に Wi-Fi をつないで画像を取り、FBInk で全面に描きます
 4. Kindle は1分ごとに起きて時計と電池残量を描き直し、そのあいだは `rtcwake` で省電力の待機に入ります
 
+> [!NOTE]
+> GitHub Actions の定期実行（schedule）は GitHub 側の都合で遅れたり飛ばされたりすることがあり、天気の更新が数時間空く場合があります。すぐ更新したいときは、Actions の画面から手動実行（Run workflow）すると確実に動きます。
+
 ## 自分の Kindle で使うには
 
 手順は3つに分かれています。順番に進めてください。
