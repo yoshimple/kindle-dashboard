@@ -31,15 +31,18 @@
 
 ## しくみ
 
+```mermaid
+flowchart LR
+    A["Open-Meteo<br>（天気）"] --> C
+    B["気象庁<br>（警報・注意報）"] --> C
+    C["GitHub Actions<br>render.py<br>30分ごとに画像を作る"] --> D["GitHub Pages<br>dashboard.png を公開"]
+    D -- "毎時15分・45分に取得" --> E["Kindle（脱獄済み）<br>dash.sh"]
 ```
-GitHub Actions（30分ごと）                        Kindle（脱獄済み）
-  render.py                                         dash.sh
-   ├ Open-Meteo から天気を取得                       ├ 毎時15分・45分に Wi-Fi をつなぎ、PNG を取得
-   ├ 気象庁から警報・注意報を取得                    ├ FBInk で全面に描く
-   └ 600x800 のグレースケール PNG を作る             ├ 1分ごとに時計と電池残量を描き直す
-        ↓                                           └ あいだは rtcwake で省電力の待機
-  GitHub Pages（https://<ユーザー名>.github.io/kindle-dashboard/dashboard.png）
-```
+
+1. **GitHub Actions** が30分ごとに `render.py` を実行します。Open-Meteo から天気、気象庁から警報・注意報を取り、600x800 のグレースケール PNG を作ります
+2. できた画像を **GitHub Pages** で公開します（`https://<ユーザー名>.github.io/kindle-dashboard/dashboard.png`）
+3. **Kindle** の `dash.sh` が、毎時15分・45分に Wi-Fi をつないで画像を取り、FBInk で全面に描きます
+4. Kindle は1分ごとに起きて時計と電池残量を描き直し、そのあいだは `rtcwake` で省電力の待機に入ります
 
 ## 自分の Kindle で使うには
 
