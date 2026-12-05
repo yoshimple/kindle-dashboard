@@ -238,10 +238,13 @@ def draw_hourly(d, hourly, now, warnings):
     for n in range(0, len(idx), 3):
         x, y = pts[n]
         d.ellipse((x - 4, y - 4, x + 4, y + 4), fill=BLACK)
-        d.text((x, y - 10), f"{temps[n]:.0f}°", font=font("bold", 20), fill=BLACK, anchor="ms")
+        # 線や棒に重なっても読めるよう、数字に白い縁取りを付ける
+        d.text((x, y - 10), f"{temps[n]:.0f}°", font=font("bold", 20), fill=BLACK, anchor="ms",
+               stroke_width=3, stroke_fill=255)
         d.text((x, bottom + 22), f"{int(hourly['time'][idx[n]][11:13])}時", font=font("regular", 18), fill=BLACK, anchor="mm")
         if probs[n] >= 10:
-            d.text((x, bottom - 6), f"{probs[n]}%", font=font("regular", 15), fill=DARK, anchor="ms")
+            d.text((x, bottom - 6), f"{probs[n]}%", font=font("regular", 15), fill=DARK, anchor="ms",
+                   stroke_width=2, stroke_fill=255)
 
 
 def draw_daily(d, daily, now):
