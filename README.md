@@ -1,31 +1,97 @@
 # kindle-dashboard
 
-Kindle (10th gen, 600x800) 用の天気・日付ダッシュボード画像を生成する。
-GitHub Actions が30分ごと（毎時5分・35分。日本時間 1:00〜6:59 は停止）に `render.py` を実行し、
-GitHub Pages に `dashboard.png` として公開する。
+脱獄した Kindle（10世代・600x800）を、天気と時計を表示するダッシュボードにするプロジェクトです。
 
-- 天気データ: [Open-Meteo](https://open-meteo.com/) (CC BY 4.0)、警報・注意報: [気象庁](https://www.jma.go.jp/)
-- 地点の緯度・経度はリポジトリの Secrets `DASH_LAT` / `DASH_LON` で渡す
-- 警報・注意報は気象庁のデータ。府県予報区・市町村のコードは Secrets `DASH_JMA_OFFICE` / `DASH_JMA_AREA` で渡す
-- 傘の目安は今後12時間の降水確率（50%以上で「傘あり」、降雪があれば「雪あり」）
-- 左上の時計の領域は空けてあり、Kindle 側で描画する
-- レイアウト参考: [lmarzen/esp32-weather-epd](https://github.com/lmarzen/esp32-weather-epd)
+<img src="docs/images/kindle_dashboard.png" width="360" alt="Kindle 実機に表示したダッシュボード（東京駅の天気のサンプル）">
 
-## Kindle 側（`kindle/`）
+*Kindle 実機の画面をそのままキャプチャしたものです（地点は例として東京駅にしています）。*
 
-脱獄した Kindle で画像を取得して全面に描き、左上の時計と右上の電池残量を1分ごとに描き直す。
+- 天気の画像は GitHub Actions が30分ごとに作り、GitHub Pages で公開します。サーバーは要りません
+- Kindle は画像を取りに行って全面に描き、左上の時計と右上の電池残量を1分ごとに描き直します
+- 1分ごとの描画のあいだは省電力の待機（suspend to RAM）で寝ます。Wi-Fi は画像を取るときだけつなぎます
+- 夜中（日本時間 1:00〜6:59）は天気の更新も時計も止めて、「夜間停止中」と表示します
+- 地点の緯度・経度は GitHub の Secrets に入れます。公開リポジトリにも画像にも地名は出ません
 
-| ファイル | Kindle 上の置き場所 | 役割 |
+## 表示している内容
+
+| 場所 | 内容 |
+|---|---|
+| 左上 | 時計（HH:MM）。Kindle 側が1分ごとに描きます |
+| 右上 | 日付・曜日、電池残量、天気を更新した時刻 |
+| 中央 | 今の天気・気温・体感温度、今日の最高・最低気温 |
+| 情報の行 | 傘の目安（今後12時間の降水確率）、湿度、風速、気圧 |
+| グラフ | 24時間の気温（線）と降水確率（棒）。警報・注意報が出ていると上に黒帯で表示 |
+| 下段 | 5日間の予報 |
+
+- 天気データ: [Open-Meteo](https://open-meteo.com/)（無料・APIキー不要、CC BY 4.0）
+- 警報・注意報: [気象庁](https://www.jma.go.jp/)の防災情報のデータ
+- 傘の目安: 今後12時間の降水確率が50%以上なら「傘あり」、雪の予報があれば「雪あり」
+- レイアウトの参考: [lmarzen/esp32-weather-epd](https://github.com/lmarzen/esp32-weather-epd)
+- Kindle 側の作りの参考: [pascalw/kindle-dash](https://github.com/pascalw/kindle-dash)
+
+## しくみ
+
+```
+GitHub Actions（30分ごと）                        Kindle（脱獄済み）
+  render.py                                         dash.sh
+   ├ Open-Meteo から天気を取得                       ├ 毎時15分・45分に Wi-Fi をつなぎ、PNG を取得
+   ├ 気象庁から警報・注意報を取得                    ├ FBInk で全面に描く
+   └ 600x800 のグレースケール PNG を作る             ├ 1分ごとに時計と電池残量を描き直す
+        ↓                                           └ あいだは rtcwake で省電力の待機
+  GitHub Pages（https://<ユーザー名>.github.io/kindle-dashboard/dashboard.png）
+```
+
+## 自分の Kindle で使うには
+
+手順は3つに分かれています。順番に進めてください。
+
+| 手順 | 内容 | 目安 |
 |---|---|---|
-| `dash.sh` | `/mnt/us/dashboard/dash.sh` | 本体。ログは同じフォルダの `dash.log` |
-| `dash_start.sh` | `/mnt/us/documents/dash_start.sh` | ホームの「Dashboard Start」から手動で始める |
-| `dashboard.conf` | `/etc/upstart/dashboard.conf` | 起動時に1回だけ自動で始める |
+| 1. [Kindle を脱獄する](docs/01_jailbreak.md) | WinterBreak で脱獄し、Jobman で自動アップデートを止める | 1時間 |
+| 2. [画像を作る側を用意する](docs/02_server.md) | このリポジトリをフォークし、Secrets と GitHub Pages を設定する | 15分 |
+| 3. [Kindle にダッシュボードを入れる](docs/03_kindle.md) | USB 経由の SSH でスクリプトを入れて起動する | 30分 |
+| おまけ. [スリープ画面を変える](docs/04_screensaver.md) | スリープ画面を自作の画像にして、広告を消す | 15分 |
 
-- 終わらせ方: 待機中に電源ボタンを押すか、USBケーブルを挿す。1〜2分でホームに戻る
-- 自動起動を止める: `/mnt/us/dashboard/AUTOSTART_OFF` を作る。USBをつないだまま起動しても自動起動しない
-- 電池だけで使う前提。USB接続中に省電力の待機（rtcwake）に入ると Kindle が再起動するので、充電中は待機しない
-- 電池が5%以下になると終了してホームに戻る
+### AI に作業を頼む場合
+
+このリポジトリには AI 向けの作業ルール [AGENTS.md](AGENTS.md) が入っています（Claude Code は [CLAUDE.md](CLAUDE.md) から読み込みます）。フォークしたリポジトリを開いて、たとえば次のように頼めば、手順書に沿って進めてくれるはずです。
+
+```
+docs/ の手順に沿って、私の Kindle をこのダッシュボードにしたい。
+Kindle は USB で Mac につないである。表示する地点は ○○駅。
+Kindle 本体での操作が必要なときは止まって、やることを具体的に指示して。
+```
+
+AGENTS.md には「書き込みや削除の前に必ず確認する」「Kindle 本体の操作が必要になったら止まって指示する」「座標をコミットしない」などのルールを書いてあります。
+
+## 動作を確認した環境
+
+- Kindle 10世代（2019年、広告つき）、ファームウェア 5.17.1.0.3
+- WinterBreak v2.1.0、Jobman v1.3.0
+- Mac（macOS）からの作業
+
+ほかの機種でも考え方は同じですが、`kindle/dash.sh` には10世代用の値（画面サイズ、RTC のデバイス名、電源の状態を読むファイル）が入っています。詳しくは [docs/03_kindle.md](docs/03_kindle.md#ほかの機種で使う場合) を見てください。
+
+## ファイル構成
+
+| パス | 内容 |
+|---|---|
+| `render.py` | ダッシュボードの画像を作る（Python + Pillow） |
+| `.github/workflows/dashboard.yml` | 30分ごとに画像を作って GitHub Pages に公開する |
+| `fonts/` | 天気アイコンのフォント（Weather Icons） |
+| `kindle/dash.sh` | Kindle 側の本体 |
+| `kindle/dash_start.sh` | Kindle のライブラリから手動で始めるスクリプトレット |
+| `kindle/dashboard.conf` | Kindle の起動時に自動で始める upstart の設定 |
+| `kindle/screensaver/` | スリープ画面を差し替えるスクリプトレット（おまけ） |
+| `docs/` | 手順書 |
+
+## 注意
+
+- 脱獄は Amazon の保証やサポートの対象外になる可能性があり、失敗すると Kindle が使えなくなるおそれもあります。自己責任で行ってください
+- このプロジェクトは Amazon とも kindlemodding.org とも関係ありません
+- 脱獄やツールの手順は変わることがあります。食い違うときは [kindlemodding.org](https://kindlemodding.org/) の内容を優先してください
 
 ## ライセンス
 
-- `fonts/weathericons-regular-webfont.ttf`: [Weather Icons](https://github.com/erikflowers/weather-icons) by Erik Flowers, SIL Open Font License 1.1 (`fonts/OFL.txt`)
+- このリポジトリのコード・ドキュメント: [MIT License](LICENSE)
+- `fonts/weathericons-regular-webfont.ttf`: [Weather Icons](https://github.com/erikflowers/weather-icons) by Erik Flowers, SIL Open Font License 1.1（`fonts/OFL.txt`）

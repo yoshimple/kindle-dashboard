@@ -1,4 +1,5 @@
 *.png
+!docs/images/*.png
 .local_env
 public/
 __pycache__/
