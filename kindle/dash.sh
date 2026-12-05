@@ -161,6 +161,7 @@ cleanup() {
     [ -n "$FL_SAVED" ] && lipc-set-prop com.lab126.powerd flIntensity "$FL_SAVED"   # ライトを元の明るさに戻す
     lipc-set-prop com.lab126.cmd wirelessEnable "${WIFI_SAVED:-1}"   # 取得のたびに切っていたWi-Fiを起動前の設定に戻す
     start lab126_gui >/dev/null 2>&1
+    exec 9>&-   # 二重起動防止のロックを外す（下の待ち時間中にもう一度始められるように）
     # 通常は1分ほどでKindleがホームを描く。まれに描かれないまま止まるので、
     # 2分半たっても画面が変わっていなければホームを開く（早く送ると「アプリケーションエラー」になる）。
     sleep 150
