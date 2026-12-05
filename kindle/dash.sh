@@ -158,6 +158,8 @@ cleanup() {
     sleep 1
     before=$(head -c 486400 /dev/fb0 | md5sum)
     lipc-set-prop com.lab126.powerd preventScreenSaver 0
+    # 起動時にGUIを止めると、まれにホーム画面アプリが異常終了し、報告ファイルがライブラリに並ぶので消す
+    rm -rf /mnt/us/documents/KPPMainAppV2_*_crash_*
     [ -n "$FL_SAVED" ] && lipc-set-prop com.lab126.powerd flIntensity "$FL_SAVED"   # ライトを元の明るさに戻す
     lipc-set-prop com.lab126.cmd wirelessEnable "${WIFI_SAVED:-1}"   # 取得のたびに切っていたWi-Fiを起動前の設定に戻す
     start lab126_gui >/dev/null 2>&1
